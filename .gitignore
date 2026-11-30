@@ -1,0 +1,20 @@
+# 机密与运行产物，绝不提交
+.env
+__pycache__/
+*.pyc
+
+# 运行时状态
+state/
+scheduler_state.json
+scheduler.log
+
+# 轨迹与通知（含个人对话记录）
+trajectory/
+inbox/
+session-log.txt
+
+# 抓取缓存（体积大、可再生）
+tools/data/
+
+# 临时笔记
+notes/

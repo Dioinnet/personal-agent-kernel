@@ -1,0 +1,10 @@
+# 命令白名单：以这些前缀开头的 shell 命令免审批自动执行
+# 规则：按行匹配命令开头；# 开头为注释
+# 原则：只放"只读或影响范围已知"的命令，破坏性命令永远不该进这个文件
+
+# Agent 自己写的、经过审查的工具脚本
+python tools/
+# 项目自带的只读/低风险命令
+python scheduler.py --status
+python analyze.py
+echo

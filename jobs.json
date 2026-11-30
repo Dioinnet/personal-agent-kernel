@@ -1,0 +1,15 @@
+{
+  "jobs": [
+    {
+      "name": "hn-monitor",
+      "comment": "每小时检查 HN 首页变化；有新上榜帖子或排名变动≥5位时主动通知",
+      "command": "python tools/hn_frontpage_monitor.py",
+      "interval_minutes": 60,
+      "enabled": true,
+      "notify_on_regex": [
+        "新增 [1-9]",
+        "\\([+-]?([5-9]|\\d{2,})\\)"
+      ]
+    }
+  ]
+}
