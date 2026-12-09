@@ -107,7 +107,10 @@ def shell(command, reason=""):
 
 def use_skill(name):
     body = skills.load_skill(name)
-    return body if body else f"技能不存在: {name}，可用目录见系统提示词"
+    if body:
+        skills.record_use(name)  # 打卡：这张卡又被用上了一次
+        return body
+    return f"技能不存在: {name}，可用目录见系统提示词"
 
 
 def draft_skill(name, description, body):

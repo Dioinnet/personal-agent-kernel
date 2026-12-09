@@ -52,6 +52,7 @@ class Agent:
         """
         self.traj = Trajectory()
         self.steps_since_skill = 0
+        self.skills_used_recent = []  # 本复盘区间内 use_skill 成功加载的技能名
         self.review_interval = review_interval or config.REVIEW_INTERVAL
         self.on_event = on_event or (lambda kind, text: None)
         # 系统提示词总是重新生成（技能目录可能已更新），只恢复对话历史
@@ -65,6 +66,7 @@ class Agent:
         if restore:
             self.messages.extend(restore.get("messages", []))
             self.steps_since_skill = restore.get("steps_since_skill", 0)
+            self.skills_used_recent = restore.get("skills_used_recent", [])
 
     # ---------- 断点存档 ----------
     def _checkpoint(self):
@@ -73,6 +75,7 @@ class Agent:
         data = {
             "saved_at": time.strftime("%Y-%m-%d %H:%M:%S"),
             "steps_since_skill": self.steps_since_skill,
+            "skills_used_recent": self.skills_used_recent,
             "messages": self.messages[1:],
         }
         SESSION_FILE.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
@@ -96,9 +99,29 @@ class Agent:
 
     # ---------- 对外入口 ----------
     def chat(self, user_text):
+        self._skill_housekeeping()
         self.traj.log("user", user_text)
         self.messages.append({"role": "user", "content": user_text})
         return self._loop()
+
+    # ---------- 技能状态巡检（P1） ----------
+    _STATUS_LABEL = {"probation": "留岗察看", "retired": "退休归档", "active": "复职"}
+
+    def _skill_housekeeping(self):
+        """每轮对话入口和复盘落账后巡检技能状态。纯本地判断，不调模型。
+        有状态变化则写轨迹、提示用户、刷新系统提示词里的技能目录。"""
+        try:
+            transitions = skills.evaluate_transitions()
+        except Exception as e:
+            self.traj.log("skill", f"技能状态巡检出错: {type(e).__name__}: {e}")
+            return
+        for name, frm, to, reason in transitions:
+            self.traj.log("skill", f"技能 {name}: {frm} → {to}（{reason}）")
+            self.on_event("info", f"技能卡 {name} 已{self._STATUS_LABEL.get(to, to)}：{reason}")
+        if transitions:
+            self.messages[0]["content"] = SYSTEM_PROMPT.format(
+                hot_memory=_load_hot_memory(), catalog=skills.catalog_text()
+            )
 
     # ---------- 主循环 ----------
     def _loop(self):
@@ -130,6 +153,8 @@ class Agent:
 
                 result = tools.dispatch(name, args)
                 self.traj.log("tool_result", result[:1000], tool=name)
+                if name == "use_skill" and not result.startswith("技能不存在"):
+                    self.skills_used_recent.append(args.get("name", ""))
 
                 self.steps_since_skill += 1
                 if name == "draft_skill" and "已保存" in result:
@@ -150,12 +175,30 @@ class Agent:
     # ---------- 复盘 ----------
     def _review(self):
         self.on_event("review", "复盘子智能体正在审视最近的执行轨迹…")
-        proposal = reviewer.review(self.traj.recent_text())
+        proposal = reviewer.review(self.traj.recent_text(), used_skills=self.skills_used_recent)
         if not proposal:
             self.traj.log("review", "复盘结果解析失败，跳过")
+            self.skills_used_recent = []
             return
 
         self.traj.log("review", json.dumps(proposal, ensure_ascii=False)[:1000])
+
+        # 技能功过落账：复盘员对本区间用过的卡逐个打分（P0 反馈环）
+        feedback = proposal.get("skill_feedback") or []
+        recorded = 0
+        for item in feedback:
+            if isinstance(item, dict) and item.get("outcome") in ("success", "fail"):
+                skills.record_feedback(item.get("name", ""), item["outcome"])
+                self.traj.log(
+                    "review",
+                    f"技能反馈 {item.get('name')}: {item['outcome']} — {item.get('note', '')}",
+                )
+                recorded += 1
+        if recorded:
+            self.on_event("info", f"复盘员已给 {recorded} 张用过的技能卡记功过（见卡片头部战绩）")
+            self._skill_housekeeping()  # 记功过可能触发升降级，立即巡检
+        self.skills_used_recent = []
+
         if not proposal.get("worth_saving"):
             self.on_event("review", f"复盘结论：暂不固化（{proposal.get('reason', '')}）")
             return
