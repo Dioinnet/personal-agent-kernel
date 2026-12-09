@@ -1,6 +1,12 @@
 ---
 name: web-article-fulltext-fetch-fallback
 description: 当需要把新闻/榜单链接抓成可引用的正文原文（含压缩解码、编码修复、超时/SSL/反爬失败回退到 HN 评论或镜像页）时使用，尤其在 Windows 受限 shell 里只能用 python urllib 的场景。
+created: 2026-11-30
+times_used: 0
+success: 0
+fail: 0
+last_used: null
+status: active
 ---
 
 # 网页正文抓取与失败回退（web-article-fulltext-fetch-fallback）

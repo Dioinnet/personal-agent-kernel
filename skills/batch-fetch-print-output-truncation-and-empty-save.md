@@ -1,6 +1,12 @@
 ---
 name: batch-fetch-print-output-truncation-and-empty-save
 description: 当批量抓取脚本（如 tools/fetch_hn.py / fetch_article.py）只打印不落盘、单次工具输出被截断，或出现"saved 但 len 极小"的假成功时，用来把全部条目读全并正确判定失败、避免重复抓取。
+created: 2026-12-08
+times_used: 0
+success: 0
+fail: 0
+last_used: null
+status: active
 ---
 
 # 批量抓取：只打印脚本的输出截断与假成功处理

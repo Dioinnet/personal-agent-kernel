@@ -1,6 +1,12 @@
 ---
 name: ai-international-weekly-report
 description: 当用户要求生成面向国际的 AI/Agent 行业周报（技术突破+企业+硬件+市场+政策，含技术原理与对比），尤其是需要回溯多周或按周持续产出时使用。
+created: 2026-11-30
+times_used: 0
+success: 0
+fail: 0
+last_used: null
+status: active
 ---
 
 # AI 国际周报生成（全流程）

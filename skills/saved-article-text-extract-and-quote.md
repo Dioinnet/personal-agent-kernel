@@ -1,6 +1,12 @@
 ---
 name: saved-article-text-extract-and-quote
 description: 当已抓下保存的网页文本仍是原始 HTML（如 GitHub 项目页）或长达数十万字符、需要从中提取正文并精确截取可引用段落时使用，尤其在 Windows 受限 shell 只能用 python -c 一行命令的场景。
+created: 2026-11-30
+times_used: 0
+success: 0
+fail: 0
+last_used: null
+status: active
 ---
 
 # 已保存网页文本的正文提取与精确引用

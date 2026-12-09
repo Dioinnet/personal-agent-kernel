@@ -1,6 +1,12 @@
 ---
 name: hn-frontpage-snapshot-diff-monitor
 description: 当需要监控 HN 首页（或同类榜单页）的内容变化：抓快照、建立基准、做可一键复跑的差异检查并出报告时使用，尤其在 Windows 受限 shell 里 HTML 直抓失败需回退 Algolia/Firebase API 的场景。
+created: 2026-11-30
+times_used: 0
+success: 0
+fail: 0
+last_used: null
+status: active
 ---
 
 # HN 首页快照-差异监控（hn-frontpage-snapshot-diff-monitor）

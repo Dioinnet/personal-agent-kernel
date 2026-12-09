@@ -1,6 +1,12 @@
 ---
 name: hn-algolia-weekly-news-fetch
 description: 当需要按日期区间抓取真实、可溯源的科技/AI 新闻原始素材（如逐周回溯多期周报），尤其是在 shell 内建命令超时、需要判断环境是否可用的受限执行环境里时使用。
+created: 2026-11-30
+times_used: 0
+success: 0
+fail: 0
+last_used: null
+status: active
 ---
 
 # 按周抓取真实新闻素材（HN Algolia + 受限 shell 排障）
