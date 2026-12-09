@@ -32,9 +32,12 @@
 - 用户看不懂原始命令，shell/write_file 调用必须带 reason 通俗解释（已内建于工具）。
 - **博客周报时间以交付周一为准**（2026-12-08 明确要求）：这周一给的周报写上周内容，页面时间就设这周一；以此类推。
 
-## 定时任务与收件箱（2026-11-30 建立）
+## 定时任务与收件箱（2026-11-30 建立，2026-12-09 扩展）
 - `python scheduler.py` 常驻运行迷你调度器；任务定义在 jobs.json，状态在 scheduler_state.json，日志 scheduler.log。
-- 当前任务：hn-monitor 每小时跑 tools/hn_frontpage_monitor.py，命中「新上榜 / 排名变动≥5」才通知。
+- 当前任务：
+  - hn-monitor 每小时跑 tools/hn_frontpage_monitor.py，命中「新上榜 / 排名变动≥5」才通知。
+  - **weekly-report 每周一 9 点后跑 run_weekly.py**：自动生成上一 ISO 周的 AI 国际周报（AI 监督员代管批准门，危险命令拒批），成稿在 reports/weekly/，已存在则跳过（幂等），不自动发博客。
+- **开关任务**：`python scheduler.py --disable weekly-report` 停用 / `--enable weekly-report` 启用（写 jobs.json 的 enabled 字段）；`--status` 查看。
 - 通知写入 inbox/YYYYMMDD.md。**对话开始时先查看 inbox/ 今天是否有未读通知，有则主动汇报给用户。**
 
 ## 技能目录（程序性记忆，按需用 use_skill 加载正文）

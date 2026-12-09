@@ -10,6 +10,19 @@
         "新增 [1-9]",
         "\\([+-]?([5-9]|\\d{2,})\\)"
       ]
+    },
+    {
+      "name": "weekly-report",
+      "comment": "每周一 9 点后自动生成上一周的 AI 国际周报（run_weekly.py，AI 监督员代管批准门）；成稿在 reports/weekly/，主线判断摘要通知到 inbox",
+      "command": "python run_weekly.py",
+      "interval_minutes": 10080,
+      "run_on_weekday": 0,
+      "run_after_hour": 9,
+      "timeout_seconds": 3600,
+      "enabled": true,
+      "notify_on_regex": [
+        "===== 最终回复 ====="
+      ]
     }
   ]
 }

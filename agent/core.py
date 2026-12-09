@@ -126,6 +126,7 @@ class Agent:
     # ---------- 主循环 ----------
     def _loop(self):
         while True:
+            self.on_event("thinking", "")  # 通知前端：开始等模型，可以转圈了
             msg = llm.chat(self.messages, tools=tools.TOOL_SCHEMA)
             # 规范化后入历史，保证下一轮请求的 messages 合法
             record = {"role": "assistant", "content": msg.get("content") or ""}
@@ -151,7 +152,9 @@ class Agent:
                 label = args.get("reason") or ", ".join(args.keys())
                 self.on_event("tool", f"{name}: {label}")
 
+                t0 = time.time()
                 result = tools.dispatch(name, args)
+                self.on_event("tool_done", f"{name} 耗时 {time.time() - t0:.1f}s")
                 self.traj.log("tool_result", result[:1000], tool=name)
                 if name == "use_skill" and not result.startswith("技能不存在"):
                     self.skills_used_recent.append(args.get("name", ""))

@@ -31,6 +31,11 @@ def approve(prompt):
 
 
 def on_event(kind, text):
+    if kind == "thinking":
+        return  # 无头运行不需要转圈提示
+    if kind == "tool_done":
+        print(f"[工具] {text}", flush=True)
+        return
     tag = {"reply": "Agent回复", "tool": "工具", "review": "复盘", "info": "系统"}.get(kind, kind)
     print(f"[{tag}] {text[:500]}", flush=True)
 

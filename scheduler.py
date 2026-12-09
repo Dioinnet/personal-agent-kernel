@@ -5,6 +5,8 @@
     python scheduler.py           常驻循环，按 jobs.json 里的计划跑任务
     python scheduler.py --once    把所有到期任务跑一遍就退出（测试用）
     python scheduler.py --status  查看任务列表和下次运行时间
+    python scheduler.py --disable 任务名   停用某个任务（想关就关）
+    python scheduler.py --enable 任务名    重新启用（想开就开）
 
 工作原理：
 - jobs.json 定义任务：跑什么命令、隔多久跑一次、输出匹配什么模式算「值得通知」
@@ -73,7 +75,7 @@ def run_job(job):
     try:
         r = subprocess.run(job["command"], shell=True, cwd=ROOT,
                            capture_output=True, encoding="utf-8", errors="replace",
-                           timeout=300)
+                           timeout=job.get("timeout_seconds", 300))
         output = ((r.stdout or "") + (r.stderr or "")).strip()
     except Exception as e:
         log(f"任务 {job['name']} 执行异常: {type(e).__name__}: {e}")
@@ -95,6 +97,13 @@ def due_jobs(jobs, state, force=False):
     for job in jobs:
         if not job.get("enabled", True):
             continue
+        # 限定星期几/几点后的任务（如周报只在周一 9 点后跑），不满足就跳过；
+        # 这两道闸对 --once 的 force 同样生效，防止测试时误触发周期性任务
+        wd = job.get("run_on_weekday")
+        if wd is not None and now.weekday() != wd:
+            continue
+        if job.get("run_after_hour") is not None and now.hour < job["run_after_hour"]:
+            continue
         last = state.get(job["name"])
         if force or not last:
             yield job
@@ -106,17 +115,35 @@ def due_jobs(jobs, state, force=False):
 
 def status(jobs, state):
     now = datetime.now()
+    WEEKDAYS = "一二三四五六日"
     for job in jobs:
         mark = "启用" if job.get("enabled", True) else "停用"
+        when = f"每 {job['interval_minutes']} 分钟"
+        if job.get("run_on_weekday") is not None:
+            when += f"，仅周{WEEKDAYS[job['run_on_weekday']]}"
+            if job.get("run_after_hour") is not None:
+                when += f" {job['run_after_hour']} 点后"
         last = state.get(job["name"], "从未运行")
         if last != "从未运行":
             next_run = datetime.fromisoformat(last) + timedelta(minutes=job["interval_minutes"])
             wait = max(timedelta(0), next_run - now)
-            print(f"- {job['name']} [{mark}] 每 {job['interval_minutes']} 分钟 | "
-                  f"上次: {last[:19]} | 下次: {next_run:%H:%M}（{wait.seconds // 60} 分钟后）")
+            print(f"- {job['name']} [{mark}] {when} | "
+                  f"上次: {last[:19]} | 下次: {next_run:%m-%d %H:%M}（{wait.days * 1440 + wait.seconds // 60} 分钟后）")
         else:
-            print(f"- {job['name']} [{mark}] 每 {job['interval_minutes']} 分钟 | 从未运行")
+            print(f"- {job['name']} [{mark}] {when} | 从未运行")
         print(f"    {job.get('comment', '')}")
+
+
+def set_enabled(jobs, name, flag):
+    """开关任务：改 jobs.json 里的 enabled 字段。"""
+    for job in jobs:
+        if job["name"] == name:
+            job["enabled"] = flag
+            JOBS_FILE.write_text(json.dumps({"jobs": jobs}, ensure_ascii=False, indent=2),
+                                 encoding="utf-8")
+            print(f"任务 {name} 已{'启用' if flag else '停用'}（已写入 jobs.json）")
+            return
+    sys.exit(f"没有这个任务: {name}（现有：{', '.join(j['name'] for j in jobs)}）")
 
 
 def main():
@@ -125,6 +152,14 @@ def main():
 
     if "--status" in sys.argv:
         status(jobs, state)
+        return
+
+    if "--enable" in sys.argv or "--disable" in sys.argv:
+        flag = "--enable" in sys.argv
+        idx = sys.argv.index("--enable" if flag else "--disable")
+        if idx + 1 >= len(sys.argv):
+            sys.exit("用法：python scheduler.py --enable/--disable 任务名")
+        set_enabled(jobs, sys.argv[idx + 1], flag)
         return
 
     if "--once" in sys.argv:

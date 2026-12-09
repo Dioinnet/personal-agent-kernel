@@ -2,11 +2,95 @@
 """CLI 入口：python main.py [--yolo]
 
 --yolo：关闭 shell 命令与技能入库的人类批准门（不推荐，仅供调试）。
+
+界面设计：
+- 等模型、跑工具、复盘分析时都有转圈动画 + 已用秒数（不再有空白期）
+- ANSI 颜色区分角色：你=绿、Agent=青、工具=蓝、复盘=黄、系统=灰
+- 符号按控制台编码自动降级（GBK 老终端用 ASCII 替代，不出现乱码）
 """
 import argparse
+import os
 import sys
+import threading
+import time
 
-from agent import core, tools
+if os.name == "nt":
+    os.system("")  # Win10+ 控制台启用 ANSI 转义序列（老终端自动忽略）
+
+from agent import config, core, skills, tools  # noqa: E402
+
+# ---------- 颜色 ----------
+RESET = "\033[0m"
+DIM = "\033[2m"
+BOLD = "\033[1m"
+GREEN = "\033[32m"
+CYAN = "\033[36m"
+BLUE = "\033[34m"
+YELLOW = "\033[33m"
+RED = "\033[31m"
+
+
+def _supports(ch):
+    try:
+        ch.encode(sys.stdout.encoding or "utf-8")
+        return True
+    except (UnicodeEncodeError, LookupError):
+        return False
+
+
+# 符号表：优先用好看的，控制台编码不支持就降级
+SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏" if _supports("⠋") else "|/-\\"
+BAR = "│" if _supports("│") else "|"
+TOP_L, TOP_R = ("┌", "┐") if _supports("┌") else ("+", "+")
+BOT_L, BOT_R = ("└", "┘") if _supports("┘") else ("+", "+")
+LINE = "─" if _supports("─") else "-"
+TICK = "√" if _supports("√") else "[done]"
+DIAMOND = "◆" if _supports("◆") else "*"
+ARROW = "→" if _supports("→") else "->"
+
+
+class Spinner:
+    """单行转圈动画：等待期间持续提示「正在进行什么 + 已用几秒」。"""
+
+    def __init__(self):
+        self._stop = threading.Event()
+        self._thread = None
+        self._label = ""
+
+    def start(self, label):
+        self.stop()
+        self._label = label
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+
+    def _run(self):
+        t0 = time.time()
+        i = 0
+        while not self._stop.is_set():
+            frame = SPINNER[i % len(SPINNER)]
+            elapsed = time.time() - t0
+            sys.stdout.write(f"\r{DIM}{frame} {self._label}… {elapsed:.0f}s{RESET}  ")
+            sys.stdout.flush()
+            i += 1
+            self._stop.wait(0.12)
+
+    def stop(self):
+        if self._thread:
+            self._stop.set()
+            self._thread.join()
+            self._thread = None
+            sys.stdout.write("\r" + " " * 50 + "\r")  # 清掉转圈行
+            sys.stdout.flush()
+
+
+def print_panel(title, text, color):
+    """带边框的多行面板，用于 Agent 回复和审批提示。"""
+    width = 64
+    print(f"\n{color}{TOP_L}{LINE * 3} {BOLD}{title}{RESET}{color} {LINE * max(4, width - len(title) - 5)}{TOP_R}{RESET}")
+    for ln in text.splitlines() or [""]:
+        print(f"{color}{BAR}{RESET} {ln}")
+    print(f"{color}{BOT_L}{LINE * (width + 2)}{BOT_R}{RESET}\n")
 
 
 def main():
@@ -14,26 +98,40 @@ def main():
     parser.add_argument("--yolo", action="store_true", help="关闭人类批准门（危险）")
     args = parser.parse_args()
 
+    spinner = Spinner()
+
     # ---- 人类批准门 ----
     if args.yolo:
         tools.ask_approval = None
-        print("[警告] 已关闭人类批准门，Agent 可直接执行命令和写入技能")
+        print(f"{YELLOW}[警告] 已关闭人类批准门，Agent 可直接执行命令和写入技能{RESET}")
     else:
         def approve(prompt):
-            print("\n" + "=" * 60)
-            print(prompt)
-            print("=" * 60)
-            return input("批准？[y/N] ").strip().lower() in ("y", "yes")
+            spinner.stop()
+            print_panel("等待你的批准", prompt, YELLOW)
+            ans = input(f"{YELLOW}批准？[y/N] {RESET}").strip().lower()
+            ok = ans in ("y", "yes")
+            print(f"{DIM}{'已批准' if ok else '已拒绝'}{RESET}")
+            return ok
         tools.ask_approval = approve
 
     # ---- 事件展示 ----
     def on_event(kind, text):
+        spinner.stop()
+        if kind == "thinking":
+            spinner.start("思考中")
+            return
         if kind == "tool":
-            print(f"  [工具] {text}")
+            print(f"  {BLUE}{ARROW} [工具] {text}{RESET}")
+            spinner.start("执行工具")
+        elif kind == "tool_done":
+            print(f"  {DIM}{TICK} {text}{RESET}")
+            spinner.start("思考中")
         elif kind == "review":
-            print(f"\n  [复盘] {text}")
+            print(f"\n  {YELLOW}{DIAMOND} [复盘] {text}{RESET}")
+            spinner.start("复盘员分析中")
         elif kind == "info":
-            print(f"  [系统] {text}")
+            print(f"  {DIM}· [系统] {text}{RESET}")
+            spinner.start("工作中")
         # reply 由主流程打印
 
     # ---- 断点恢复 ----
@@ -41,22 +139,30 @@ def main():
     saved = core.Agent.peek_checkpoint()
     if saved:
         n_msgs = len(saved.get("messages", []))
-        print(f"检测到未完成的会话存档（{saved.get('saved_at', '?')} 保存，{n_msgs} 条消息）")
+        print(f"{CYAN}检测到未完成的会话存档（{saved.get('saved_at', '?')} 保存，{n_msgs} 条消息）{RESET}")
         ans = input("从断点恢复上次的对话？[y/N] ").strip().lower()
         if ans in ("y", "yes"):
             restore_data = saved
-            print("已从断点恢复。\n")
+            print(f"{DIM}已从断点恢复。{RESET}\n")
         else:
             core.Agent.clear_checkpoint()
-            print("已清除存档，开始全新会话。\n")
+            print(f"{DIM}已清除存档，开始全新会话。{RESET}\n")
 
     agent = core.Agent(on_event=on_event, restore=restore_data)
-    print("最小个人智能体已启动。输入 exit 退出。\n")
+
+    # ---- 启动横幅 ----
+    n_skills = len(skills.list_skills())
+    banner = f"个人智能体 · {config.MODEL} · 技能 {n_skills} 张"
+    print(f"{CYAN}{TOP_L}{LINE * (len(banner) + 4)}{TOP_R}{RESET}")
+    print(f"{CYAN}{BAR}{RESET}  {BOLD}{banner}{RESET}  {CYAN}{BAR}{RESET}")
+    print(f"{CYAN}{BOT_L}{LINE * (len(banner) + 4)}{BOT_R}{RESET}")
+    print(f"{DIM}输入 exit 退出{RESET}\n")
 
     while True:
         try:
-            user_text = input("你: ").strip()
+            user_text = input(f"{GREEN}{BOLD}你 {ARROW}{RESET} ").strip()
         except (EOFError, KeyboardInterrupt):
+            spinner.stop()
             print()
             break
         if not user_text:
@@ -64,11 +170,14 @@ def main():
         if user_text.lower() in ("exit", "quit"):
             break
         try:
+            spinner.start("思考中")
             reply = agent.chat(user_text)
         except Exception as e:
-            print(f"Agent 出错: {type(e).__name__}: {e}\n")
+            spinner.stop()
+            print(f"\n{RED}Agent 出错: {type(e).__name__}: {e}{RESET}\n")
             continue
-        print(f"\nAgent: {reply}\n")
+        spinner.stop()
+        print_panel("Agent", reply, CYAN)
 
 
 if __name__ == "__main__":
