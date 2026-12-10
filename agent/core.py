@@ -12,7 +12,7 @@ from pathlib import Path
 
 from . import config, llm, skills, tools
 from .trajectory import Trajectory
-from . import reviewer
+from . import compaction, reviewer, usage
 
 ROOT = Path(__file__).resolve().parent.parent
 MEMORY_FILE = ROOT / "memory" / "MEMORY.md"
@@ -51,6 +51,8 @@ class Agent:
         restore：peek_checkpoint() 返回的存档 dict，传入则从断点恢复会话。
         """
         self.traj = Trajectory()
+        self.usage = usage.UsageTracker()
+        self._turn_start = (0, 0)  # 本轮对话开始时的 (输入, 输出) token 快照
         self.steps_since_skill = 0
         self.skills_used_recent = []  # 本复盘区间内 use_skill 成功加载的技能名
         self.review_interval = review_interval or config.REVIEW_INTERVAL
@@ -102,6 +104,7 @@ class Agent:
         self._skill_housekeeping()
         self.traj.log("user", user_text)
         self.messages.append({"role": "user", "content": user_text})
+        self._turn_start = (self.usage.prompt_tokens, self.usage.completion_tokens)
         return self._loop()
 
     # ---------- 技能状态巡检（P1） ----------
@@ -127,7 +130,10 @@ class Agent:
     def _loop(self):
         while True:
             self.on_event("thinking", "")  # 通知前端：开始等模型，可以转圈了
+            self._compact_context()
             msg = llm.chat(self.messages, tools=tools.TOOL_SCHEMA)
+            # 把本次 API 返回的 token 用量记账；pop 掉避免 _usage 混进对话历史发回 API
+            self.usage.record(msg.pop("_usage", None))
             # 规范化后入历史，保证下一轮请求的 messages 合法
             record = {"role": "assistant", "content": msg.get("content") or ""}
             if msg.get("tool_calls"):
@@ -136,6 +142,13 @@ class Agent:
 
             if not msg.get("tool_calls"):
                 reply = msg.get("content") or ""
+                # 本轮（含中间所有工具步）的 token 增量，回合结束时展示
+                dp = self.usage.prompt_tokens - self._turn_start[0]
+                dc = self.usage.completion_tokens - self._turn_start[1]
+                self.on_event(
+                    "usage",
+                    f"本轮 token：输入 {dp} / 输出 {dc}；会话累计 {self.usage.total_tokens}{self.usage.cost_text()}",
+                )
                 self.traj.log("assistant", reply)
                 self.on_event("reply", reply)
                 self._checkpoint()  # 每轮结束存档
@@ -174,6 +187,30 @@ class Agent:
             if self.steps_since_skill >= self.review_interval:
                 self._review()
                 self.steps_since_skill = 0
+
+    # ---------- 上下文压缩 ----------
+    def _compact_context(self):
+        """每次呼叫模型前检查工作台体积，超阈值就两层压缩。失败静默（不阻塞对话）。"""
+        size = compaction.estimate_chars(self.messages)
+        if size <= config.CTX_EVICT_CHARS:
+            return
+        traj_name = self.traj.path.name
+        n = compaction.evict_tool_results(self.messages, traj_name)
+        if n:
+            self.traj.log("context", f"上下文 {size} 字符超阈值，回收 {n} 条旧工具结果")
+            self.on_event("info", f"上下文压缩：回收 {n} 条旧工具结果（原文在 trajectory 可查）")
+            size = compaction.estimate_chars(self.messages)
+        if size <= config.CTX_SUMMARY_CHARS:
+            return
+        try:
+            r = compaction.summarize_history(self.messages, traj_name)
+        except Exception as e:
+            self.traj.log("context", f"历史摘要失败: {type(e).__name__}: {e}")
+            return
+        if r:
+            self.messages, summary = r
+            self.traj.log("context", f"历史摘要压缩完成（{len(summary)} 字符）: {summary[:500]}")
+            self.on_event("info", "上下文压缩：早期对话已压缩为摘要（原文在 trajectory 可查）")
 
     # ---------- 复盘 ----------
     def _review(self):

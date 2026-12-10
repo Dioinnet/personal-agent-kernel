@@ -13,6 +13,7 @@ import os
 import sys
 import threading
 import time
+import unicodedata
 
 if os.name == "nt":
     os.system("")  # Win10+ 控制台启用 ANSI 转义序列（老终端自动忽略）
@@ -84,13 +85,32 @@ class Spinner:
             sys.stdout.flush()
 
 
-def print_panel(title, text, color):
-    """带边框的多行面板，用于 Agent 回复和审批提示。"""
-    width = 64
-    print(f"\n{color}{TOP_L}{LINE * 3} {BOLD}{title}{RESET}{color} {LINE * max(4, width - len(title) - 5)}{TOP_R}{RESET}")
+def _w(s):
+    """显示宽度：中文等宽字符在终端占 2 格，len() 只算 1，边框对齐必须用它。"""
+    return sum(2 if unicodedata.east_asian_width(c) in ("W", "F") else 1 for c in s)
+
+
+def print_reply(text):
+    """Agent 回复：顶部标题行 + 左侧竖线引用的开放样式。
+
+    不画底框——回复长度不可控，固定宽度的闭合边框必然被长行冲破，
+    开放引用式排版（Claude Code 同款）长文短文都整齐。
+    """
+    print(f"\n{CYAN}{TOP_L}{LINE * 2} {BOLD}Agent{RESET}")
     for ln in text.splitlines() or [""]:
+        print(f"{CYAN}{BAR}{RESET} {ln}")
+    print()  # 结尾空行代替底框，视觉上自然收尾
+
+
+def print_panel(title, text, color):
+    """带边框的闭合面板，用于审批提示等短文本。宽度按内容显示宽度自适应。"""
+    lines = text.splitlines() or [""]
+    width = min(76, max(_w(ln) for ln in lines + [title]) + 2)
+    pad = max(2, width - _w(title) - 3)
+    print(f"\n{color}{TOP_L}{LINE * 2} {BOLD}{title}{RESET}{color} {LINE * pad}{TOP_R}{RESET}")
+    for ln in lines:
         print(f"{color}{BAR}{RESET} {ln}")
-    print(f"{color}{BOT_L}{LINE * (width + 2)}{BOT_R}{RESET}\n")
+    print(f"{color}{BOT_L}{LINE * (width + 1)}{BOT_R}{RESET}\n")
 
 
 def main():
@@ -132,6 +152,9 @@ def main():
         elif kind == "info":
             print(f"  {DIM}· [系统] {text}{RESET}")
             spinner.start("工作中")
+        elif kind == "usage":
+            print(f"  {DIM}· [用量] {text}{RESET}")
+            # 不重启 spinner：usage 事件在回合结束时发出，主流程马上要打印回复
         # reply 由主流程打印
 
     # ---- 断点恢复 ----
@@ -150,12 +173,13 @@ def main():
 
     agent = core.Agent(on_event=on_event, restore=restore_data)
 
-    # ---- 启动横幅 ----
+    # ---- 启动横幅（宽度按显示宽度算，中文占 2 格） ----
     n_skills = len(skills.list_skills())
     banner = f"个人智能体 · {config.MODEL} · 技能 {n_skills} 张"
-    print(f"{CYAN}{TOP_L}{LINE * (len(banner) + 4)}{TOP_R}{RESET}")
+    w = _w(banner)
+    print(f"{CYAN}{TOP_L}{LINE * (w + 4)}{TOP_R}{RESET}")
     print(f"{CYAN}{BAR}{RESET}  {BOLD}{banner}{RESET}  {CYAN}{BAR}{RESET}")
-    print(f"{CYAN}{BOT_L}{LINE * (len(banner) + 4)}{BOT_R}{RESET}")
+    print(f"{CYAN}{BOT_L}{LINE * (w + 4)}{BOT_R}{RESET}")
     print(f"{DIM}输入 exit 退出{RESET}\n")
 
     while True:
@@ -177,7 +201,7 @@ def main():
             print(f"\n{RED}Agent 出错: {type(e).__name__}: {e}{RESET}\n")
             continue
         spinner.stop()
-        print_panel("Agent", reply, CYAN)
+        print_reply(reply)
 
 
 if __name__ == "__main__":

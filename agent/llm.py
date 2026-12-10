@@ -38,4 +38,7 @@ def chat(messages, tools=None, model=None, temperature=0.3, timeout=180):
     except urllib.error.HTTPError as e:
         raise LLMError(f"LLM 请求失败 {e.code}: {e.read().decode('utf-8', 'ignore')[:500]}") from e
 
-    return data["choices"][0]["message"]
+    msg = data["choices"][0]["message"]
+    # 把本次用量捎带出来（core 记录后会摘掉，不会发回给 API）
+    msg["_usage"] = data.get("usage") or {}
+    return msg

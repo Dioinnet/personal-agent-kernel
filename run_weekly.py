@@ -38,6 +38,9 @@ def approve(prompt):
 def on_event(kind, text):
     if kind == "thinking":
         return  # 无头运行不需要转圈提示
+    if kind == "usage":
+        print(f"[用量] {text}", flush=True)
+        return
     if kind == "tool_done":
         print(f"[工具] {text}", flush=True)
         return
